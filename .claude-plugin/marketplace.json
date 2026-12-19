@@ -1,0 +1,12 @@
+{
+  "name": "web-meter",
+  "description": "Lighthouse measurements that lead to verified fixes",
+  "owner": { "name": "pratik" },
+  "plugins": [
+    {
+      "name": "web-meter",
+      "source": "./",
+      "description": "Measure a React page with Lighthouse, trace each problem to a file in your code, fix it, and re-measure to prove the fix worked."
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+body { margin: 0; font-family: system-ui, sans-serif; color: #1d2a24; }
+.nav { padding: 16px; font-weight: 700; }
+.promo { padding: 24px 16px; background: #ffe8b3; }
+.hero-img { width: 100%; display: block; }
+.hero h1 { padding: 0 16px; }
+.products { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; padding: 16px; }
+.card { border: 1px solid #d5ddd8; border-radius: 8px; padding: 12px; }
+.chart { padding: 16px; }

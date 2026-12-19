@@ -1,0 +1,9 @@
+{
+  "name": "web-meter",
+  "displayName": "Web Meter",
+  "version": "0.1.0",
+  "description": "Measure a React page with Lighthouse, trace each problem to a file in your code, fix it, and re-measure to prove the fix worked.",
+  "license": "MIT",
+  "author": { "name": "pratik" },
+  "keywords": ["performance", "lighthouse", "react", "core-web-vitals"]
+}
