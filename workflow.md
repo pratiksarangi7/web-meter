@@ -1,0 +1,112 @@
+# How web-meter works
+
+The design rule: **code does everything that has a right answer, and Claude does everything that needs judgment.** Measuring, averaging and deciding whether a change is real happen in a Node CLI. Reading the project's code and choosing a fix happen in Claude, guided by a Markdown file.
+
+```
+/web-meter:audit <url>
+      │
+  SKILL.md ──► Claude ──► cli.js measure ──► summary (about a page of text)
+                 │                              │
+                 ◄──────────────────────────────┘
+                 │  finds the cause in the code, edits, rebuilds
+                 └──► cli.js measure ──► cli.js compare ──► verdict
+```
+
+## Step 1: Claude loads the skill
+
+`/web-meter:audit` puts `skills/audit/SKILL.md` into Claude's context. It holds the workflow and a list of React fixes, including ones that backfire. Its `allowed-tools` line lets Claude run the CLI without asking each time. There is no server or API key.
+
+## Step 2: Claude serves a production build
+
+Claude finds the build command, turns on source maps and starts a preview server. Dev servers give misleading numbers: on one real app, the dev server sent 13.9 MB where the production build sent 0.23 MB, and scored 90 instead of 100 under the same settings.
+
+## Step 3: The CLI measures
+
+Code: `src/measure.js`
+
+1. It requests the page once, to fail early if the server is down and to warm it up.
+2. It runs Lighthouse 5 times, one after another. Each run gets a new headless Chrome, so no cache carries over. A run that fails is retried once.
+3. The network and CPU are really slowed (`devtools` throttling). Lighthouse's default only estimates this, and the estimate can be badly off for pages rendered in the browser.
+4. One extra run records a CPU profile. Profiling slows the page, so this run never counts towards the metrics.
+
+## Step 4: Five results become one summary
+
+Code: `src/summarize.js`, `src/insights.js`, `src/format.js`
+
+- **Metrics:** the median and range of each. One slow run can't distort a median.
+- **Points lost:** `weight × (1 − metric score)`. TBT is worth 30 points, LCP and CLS 25 each, and FCP and SI 10 each. This shows where to look first.
+- **Evidence:** details come from the single run closest to the medians, so they match the reported numbers.
+- **Insights:** each failing Lighthouse insight is listed with the files or elements it points at. Savings are labelled as estimates.
+- **Warnings:** dev build, redirect, uncompressed files, missing source maps or too few runs.
+
+## Step 5: Slow code gets a file and line
+
+Code: `src/hotspots.js`, `src/sources.js`
+
+Lighthouse only says "this bundle is slow". The profiler regularly samples which function is running, so for each sample the CLI:
+
+1. Adds the time to the running function (**self time**) and to that function and each of its callers (**total time**).
+2. Converts the bundle position to a source file with the source map.
+3. Separates the app's own code from npm packages.
+
+In the practice app (`examples/slow-react-app`), this points to `scoreProduct` at `src/lib/score.js:1`, with about 2.2 s of self time.
+
+## Step 6: Claude finds the cause
+
+Claude reads the summary and searches the code for the elements, packages and functions it names. An example from a real app:
+
+- **Summary:** 74% of LCP was render delay, and there was a lot of unused JavaScript, including the validation library `zod`.
+- **Code:** the entry file imported every page up front, and a form on the home page pulled in `zod`.
+- **Fix:** load the other pages and the form on demand.
+- **Result:** first paint went from 2,154 to 1,866 ms.
+
+Claude proposes fixes with the file, the expected gain and the risks, and waits for approval unless it was already told to go ahead.
+
+## Step 7: Each fix is measured and judged
+
+Code: `src/compare.js`, `src/stats.js`
+
+Claude applies one fix, rebuilds, measures under a new label and compares. Two checks decide the verdict:
+
+1. **Is it big enough to matter?** For timings and CLS, at least 3% and at least a fixed minimum: 100 ms for FCP, LCP and SI, 50 ms for TBT, 0.01 for CLS. For the score, at least 2 points.
+2. **Is it unlikely to be noise?** An exact two-sided rank-sum test must give p ≤ 0.05.
+
+| Big enough? | Unlikely to be noise? | Verdict |
+| :- | :- | :- |
+| No | Either | no change |
+| Yes | No | inconclusive |
+| Yes | Yes | improved or regressed |
+
+The test asks how often random shuffling would separate the two groups at least this clearly. It assumes nothing about the shape of the noise, which suits a handful of page loads. The number of runs limits how small p can get:
+
+| Runs on each side | Smallest possible p | Can confirm a change? |
+| -: | -: | :- |
+| 3 | 0.10 | No |
+| 4 | 0.029 | Yes |
+| 5 (default) | 0.008 | Yes |
+
+Both checks matter. On a real app, Lighthouse estimated that unblocking a stylesheet would save 730 ms. Trying it saved 50 ms with p = 0.008: a real gain, but too small to count, so the verdict was "no change".
+
+`compare` also warns if the page or settings differ, if the machine's speed changed, or if both measurements loaded identical files, which usually means the rebuild never reached the server.
+
+## Step 8: Results are saved
+
+Code: `src/cli.js`, `src/results-dir.js`
+
+Each label gets a folder under `~/.web-meter/<project>-<id>/`. That is outside the project, so linters never see it, and it is the same from any folder inside the repository.
+
+| File | Used for |
+| :- | :- |
+| `summary.md` | The report Claude reads |
+| `summary.json` | The data `compare` uses, including every run's values |
+| `lighthouse.json` | The full result of the representative run, for looking up details |
+
+## Where it can be wrong
+
+- **Claude's diagnosis can be wrong.** The re-measurement is there to catch that.
+- **It is a lab test:** one page, loaded cold, on an emulated device. Real users will vary, and it can't measure INP, which needs real interaction.
+- **Next.js and webpack** haven't been tried on a real app.
+
+## Reading the code
+
+Start with `src/cli.js`, which connects everything, then follow `measure.js` → `summarize.js` → `compare.js`. Read `skills/audit/SKILL.md` last to see how Claude is told to use it all. The tests in `test/` are short and show the expected behaviour of each part.

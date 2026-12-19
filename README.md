@@ -54,6 +54,8 @@ Run `node src/cli.js --help` for the options. Results go to `~/.web-meter/`, in 
 
 ## How it decides
 
+This section covers the main design choices. [workflow.md](workflow.md) explains the whole process step by step.
+
 **Real throttling, not simulated.** Lighthouse normally loads the page at full speed and estimates the slow version. For client-rendered React apps that estimate can be badly off: on the example app it gives FCP a perfect score at 0.8 s, while a page actually throttled to the same speed takes 5.7 s. Real throttling takes longer (about 18 s a run) and gives scores that differ from Chrome DevTools and PageSpeed Insights, which both simulate by default. `--throttling simulate` switches back, and every report says which method it used.
 
 **Insights are leads, not a checklist.** Every Lighthouse insight that fails is reported with the files it points at, and its savings are labelled as estimates. They can be badly off: on one client-rendered app, Lighthouse expected 730 ms from unblocking a stylesheet, and doing it saved 50 ms.
