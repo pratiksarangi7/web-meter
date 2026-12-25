@@ -9,9 +9,9 @@ import { fileURLToPath } from 'node:url';
 const CLI = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
 
-test('performance flags are refused for accessibility', () => {
-  for (const flag of [['--runs', '2'], ['--throttling', 'simulate'], ['--no-profile']]) {
-    const { status, stderr } = cli('measure', 'http://localhost:1/', '--category', 'accessibility', ...flag);
+test('performance flags are refused for the other categories', () => {
+  for (const [category, ...flag] of [['accessibility', '--runs', '2'], ['best-practices', '--throttling', 'simulate'], ['best-practices', '--no-profile']]) {
+    const { status, stderr } = cli('measure', 'http://localhost:1/', '--category', category, ...flag);
     assert.equal(status, 2);
     assert.match(stderr, /only applies to performance/);
   }

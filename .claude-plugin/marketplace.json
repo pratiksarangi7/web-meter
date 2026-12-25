@@ -6,7 +6,7 @@
     {
       "name": "web-meter",
       "source": "./",
-      "description": "Audit a React page's performance and accessibility with Lighthouse, trace each problem to a file in your code, fix it, and re-measure to prove the fix worked."
+      "description": "Audit a React page's performance, accessibility and best practices with Lighthouse, trace each problem to a file in your code, fix it, and re-measure to prove the fix worked."
     }
   ]
 }

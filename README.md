@@ -1,10 +1,10 @@
 # Web Meter
 
-A Claude Code plugin that finds what makes a React page slow or hard to use with assistive technology, fixes it in your code, and proves the fix worked.
+A Claude Code plugin that finds what makes a React page slow, hard to use with assistive technology, or unsafe and error-prone, fixes it in your code, and proves the fix worked.
 
 Lighthouse measures well but answers with a long list of generic audits. This plugin splits the remaining work in two:
 
-- **The CLI does the deterministic part.** For performance it runs Lighthouse five times, condenses the results into about a page of text, resolves slow functions to source files, and decides whether a change is real or noise. For accessibility it lists the failing elements on mobile and desktop, and tracks each one between measurements.
+- **The CLI does the deterministic part.** For performance it runs Lighthouse five times, condenses the results into about a page of text, resolves slow functions to source files, and decides whether a change is real or noise. For accessibility and best practices it lists what fails on mobile and desktop, and tracks each failure between measurements.
 - **Claude Code does the reasoning.** It ties each problem to a file, proposes a fix, applies it, and measures again.
 
 There is no API key and no separate service.
@@ -31,9 +31,10 @@ Inside your React project:
 ```
 /web-meter:audit http://localhost:4173/          # performance
 /web-meter:accessibility http://localhost:4173/
+/web-meter:best-practices http://localhost:4173/
 ```
 
-You can also just ask "why is my home page slow?" or "is this page accessible?".
+You can also just ask "why is my home page slow?", "is this page accessible?" or "why are there errors in the console?".
 
 Two small apps have deliberate problems to practise on: `examples/slow-react-app` and `examples/inaccessible-react-app` (port 4174).
 
@@ -51,7 +52,7 @@ node src/cli.js measure http://localhost:4173/ --label after
 node src/cli.js compare baseline after
 ```
 
-For accessibility, add `--category accessibility` to `measure`. `compare` works out the category itself.
+For the other categories, add `--category accessibility` or `--category best-practices` to `measure`. `compare` works out the category itself.
 
 Run `node src/cli.js --help` for the options. Results go to `~/.web-meter/`, in one folder per project, so your linters never see them.
 
@@ -73,9 +74,13 @@ This section covers the main design choices, for performance first. [workflow.md
 
 **Undecided checks are shown.** When a check can't tell, such as contrast over a gradient, Lighthouse counts it as a pass. The report lists those, and a failure that turns undecided is called unverified, not fixed.
 
+**Best practices come with a source line.** Console errors, deprecated calls and permission requests are traced through your source maps to a file and line, including some that Lighthouse leaves pointing at the bundle. Findings are matched between measurements by message and place, ignoring timestamps and the hashes in file names, so a rebuild doesn't make old errors look new.
+
+**Security headers are kept apart.** They don't affect the score, and on a local server they say what that server sends, not what your host sends. The report says so instead of listing them as failures.
+
 ## Limits
 
-One page at a time, loaded cold, without logging in. It can't measure INP, which needs real interaction. Automated accessibility checks find only some problems, so a score of 100 doesn't mean a page is accessible or meets WCAG. Menus and dialogs that start closed, the contents of iframes, and content that appears more than a few seconds after loading aren't measured.
+One page at a time, loaded cold, without logging in. It can't measure INP, which needs real interaction. Automated accessibility checks find only some problems, so a score of 100 doesn't mean a page is accessible or meets WCAG. Menus and dialogs that start closed, the contents of iframes, and content that appears more than a few seconds after loading aren't measured. Best-practices checks see only errors that happen during loading, and Lighthouse can't see a React `onPaste` handler that blocks pasting, so the skill has Claude search the code for those.
 
 ## Development
 
@@ -97,7 +102,9 @@ src/axe-gatherer.js  Lighthouse's accessibility run, with every undecided elemen
 src/a11y.js        accessibility results → failing elements
 src/a11y-compare.js two accessibility summaries → what was fixed
 src/a11y-format.js  accessibility text output
-src/warnings.js    warnings both categories use
+src/best-practices.js         best-practices results → failures with source lines, and their comparison
+src/best-practices-format.js  best-practices text output
+src/warnings.js    warnings the categories share
 src/results-dir.js where results are saved
 skills/            instructions Claude follows, one skill per category
 ```

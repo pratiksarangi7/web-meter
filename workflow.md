@@ -99,7 +99,7 @@ Each label gets a folder under `~/.web-meter/<project>-<id>/`. That is outside t
 | :- | :- |
 | `summary.md` | The report Claude reads |
 | `summary.json` | The data `compare` uses, including every run's values |
-| `lighthouse.json` | The full result of the representative run, for looking up details. Accessibility saves one per device instead: `lighthouse-mobile.json` and `lighthouse-desktop.json` |
+| `lighthouse.json` | The full result of the representative run, for looking up details. The other categories save one per device instead: `lighthouse-mobile.json` and `lighthouse-desktop.json` |
 
 ## How accessibility differs
 
@@ -126,6 +126,19 @@ It warns when nothing changed, when the two pages differ, and when a check no lo
 
 Automated checks find only part of the problems, so the skill also has Claude read the components for what they miss, such as a `div` with a click handler that the keyboard can't reach.
 
+## How best practices differ
+
+Code: `src/best-practices.js`, `src/best-practices-format.js`, `skills/best-practices/SKILL.md`
+
+`/web-meter:best-practices` also runs once per device and lists what fails, and `compare` uses the same code and verdicts as accessibility. The differences come from what is being listed:
+
+- **Failures are not all elements.** One check lists images, another console errors, another cookies, and the doctype check lists nothing. The CLI turns each into the same shape: what is wrong, and a source line, URL or element.
+- **Positions go through the source maps.** Lighthouse does this for most checks, but not for `console.error` calls, so the CLI looks those up itself.
+- **Messages change between loads.** A timestamp in an error, or a new hash in a bundle's name, would make an old problem look new. Those parts are ignored when matching, but only for findings that have no exact match. Within one result, findings are merged only if nothing but a timestamp or a stack position differs, so two similar problems are both listed. An error logged many times is listed once, with a count.
+- **Some findings belong to the server.** Security headers have their own section, and a warning says when they came from a local server.
+
+Lighthouse tests for blocked pasting with an event that doesn't bubble. React listens at the root of the page, so it never sees that event, and the check passes. The skill has Claude search for `onPaste` instead.
+
 ## Where it can be wrong
 
 - **Claude's diagnosis can be wrong.** The re-measurement is there to catch that.
@@ -134,4 +147,4 @@ Automated checks find only part of the problems, so the skill also has Claude re
 
 ## Reading the code
 
-Start with `src/cli.js`, which connects everything, then follow `measure.js` → `summarize.js` → `compare.js`. For accessibility, follow `measure.js` → `a11y.js` → `a11y-compare.js`. Read the `SKILL.md` files last to see how Claude is told to use it all. The tests in `test/` are short and show the expected behaviour of each part.
+Start with `src/cli.js`, which connects everything, then follow `measure.js` → `summarize.js` → `compare.js`. For accessibility, follow `measure.js` → `a11y.js` → `a11y-compare.js`. For best practices, `measure.js` → `best-practices.js`. Read the `SKILL.md` files last to see how Claude is told to use it all. The tests in `test/` are short and show the expected behaviour of each part.

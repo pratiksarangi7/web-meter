@@ -43,12 +43,16 @@ test('resolver reads a source map and returns 1-based lines', () => {
   const map = { version: 3, sources: ['webpack://app/./src/a.js'], names: [], mappings: 'AAEA' };
   assert.deepEqual(createResolver([{ scriptUrl: URL_, map }, { scriptUrl: 'broken' }])(URL_, 0, 0),
     { file: 'src/a.js', line: 3, name: null });
+  const indexed = { version: 3, sections: [{ offset: { line: 0, column: 0 }, map }] };
+  assert.equal(createResolver([{ scriptUrl: URL_, map: indexed }])(URL_, 0, 0).file, 'src/a.js');
   assert.equal(createResolver(undefined)(URL_, 0, 0), null);
+  assert.equal(createResolver([{ scriptUrl: URL_, map: { version: 3, mappings: 'AAAA' } }])(URL_, 0, 0), null);
 });
 
 test('source paths from common bundlers', () => {
   assert.equal(cleanSourcePath('../../src/App.jsx'), 'src/App.jsx');
   assert.equal(cleanSourcePath('webpack://_N_E/./src/app/page.tsx?abcd'), 'src/app/page.tsx');
+  assert.equal(cleanSourcePath('turbopack:///[project]/src/app/page.tsx'), 'src/app/page.tsx');
   assert.equal(packageOf('node_modules/.pnpm/react@19/node_modules/react/index.js'), 'react');
   assert.equal(packageOf('src/App.jsx'), null);
 });

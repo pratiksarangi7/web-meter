@@ -7,23 +7,36 @@ const IDENTITIES = [
   (e) => [e.selector, e.snippet, e.label],
   (e) => [e.snippet, e.label],
   (e) => [e.path],
-].map((identity) => (element) => JSON.stringify(identity(element)));
+];
+
+/** Pair elements that look the same: in order, or the closest ones first if there is a way to tell. */
+function pairAlike(before, after, distance) {
+  if (!distance || (before.length === 1 && after.length === 1)) {
+    return before.slice(0, after.length).map((element, i) => [element, after[i]]);
+  }
+  const options = before.flatMap((b) => after.map((a) => ({ b, a, apart: distance(b, a) }))).sort((x, y) => x.apart - y.apart);
+  const used = new Set();
+  return options.flatMap(({ b, a }) => {
+    if (used.has(b) || used.has(a)) return [];
+    used.add(b).add(a);
+    return [[b, a]];
+  });
+}
 
 /** Pair up the elements in two lists. Each is used once, so lookalikes are counted correctly. */
-function matchElements(before, after) {
+function matchElements(before, after, { identities, distance }) {
   const pairs = [];
   let left = before;
   let right = after;
-  for (const identity of IDENTITIES) {
+  for (const identify of identities) {
+    const identity = (element) => JSON.stringify(identify(element));
     const waiting = Map.groupBy(right, identity);
-    const unmatched = [];
-    for (const element of left) {
-      const match = waiting.get(identity(element))?.shift();
-      if (match) pairs.push(match);
-      else unmatched.push(element);
-    }
-    left = unmatched;
-    right = [...waiting.values()].flat();
+    const matches = new Map([...Map.groupBy(left, identity)]
+      .flatMap(([key, group]) => pairAlike(group, waiting.get(key) ?? [], distance)));
+    const taken = new Set(matches.values());
+    pairs.push(...left.filter((element) => matches.has(element)).map((element) => matches.get(element)));
+    left = left.filter((element) => !matches.has(element));
+    right = [...waiting.values()].flat().filter((element) => !taken.has(element));
   }
   return { pairs, onlyBefore: left, onlyAfter: right };
 }
@@ -33,12 +46,13 @@ function elementsOf(rules, id, device) {
 }
 
 /** Judge one rule on one device. */
-function judge(before, after, id, device) {
-  const failing = matchElements(elementsOf(before.rules, id, device), elementsOf(after.rules, id, device));
-  const undecided = matchElements(elementsOf(before.undecided, id, device), elementsOf(after.undecided, id, device));
+function judge(before, after, id, device, matching) {
+  const match = (left, right) => matchElements(left, right, matching);
+  const failing = match(elementsOf(before.rules, id, device), elementsOf(after.rules, id, device));
+  const undecided = match(elementsOf(before.undecided, id, device), elementsOf(after.undecided, id, device));
   // Moving between "fails" and "can't tell" is neither a fix nor a new problem.
-  const lostSight = matchElements(failing.onlyBefore, undecided.onlyAfter);
-  const confirmed = matchElements(undecided.onlyBefore, failing.onlyAfter);
+  const lostSight = match(failing.onlyBefore, undecided.onlyAfter);
+  const confirmed = match(undecided.onlyBefore, failing.onlyAfter);
   const didNotRun = after.errored.some((audit) => audit.id === id && audit.device === device);
   return {
     fixed: didNotRun ? [] : lostSight.onlyBefore,
@@ -51,7 +65,14 @@ function judge(before, after, id, device) {
   };
 }
 
-function findWarnings(before, after, devices, rules) {
+/** Everything a summary lists on these devices, in a form that can be compared. */
+function listed(summary, devices, keyOf) {
+  return [...summary.rules, ...summary.undecided].flatMap((rule) => rule.elements
+    .filter((element) => element.devices.some((device) => devices.includes(device)))
+    .map((element) => `${rule.id} ${keyOf(element)}`)).sort().join('\n');
+}
+
+function findWarnings(before, after, devices, rules, keyOf) {
   const warnings = [];
   const where = (url) => new URL(url).pathname + new URL(url).search + new URL(url).hash;
   if (where(before.url) !== where(after.url) || where(before.finalUrl) !== where(after.finalUrl)) {
@@ -67,7 +88,7 @@ function findWarnings(before, after, devices, rules) {
   }
   for (const rule of rules) {
     if (rule.fixed.length && rule.new.length) {
-      warnings.push(`${rule.id} has both fixed and new elements. They may be the same elements, changed too much to recognise.`);
+      warnings.push(`${rule.id} has both fixed and new entries. They may be the same ones, changed too much to recognise.`);
     }
     // Lighthouse also calls an unscored check "not applicable" when it passes, so it says nothing there.
     const gone = devices.filter((device) => rule.scored && rule.fixed.some((element) => element.devices.includes(device))
@@ -78,14 +99,25 @@ function findWarnings(before, after, devices, rules) {
   }
   const changed = rules.some((rule) => ['fixed', 'new', 'unverified', 'confirmed', 'settled'].some((status) => rule[status].length));
   if (!changed && rules.length) {
-    warnings.push('Nothing changed. If you edited the code, make sure the server is serving the new version.');
+    warnings.push(listed(before, devices, keyOf) === listed(after, devices, keyOf)
+      ? 'Nothing changed. If you edited the code, make sure the server is serving the new version.'
+      : 'Nothing was fixed or added, but details of what remains changed, so the server is serving different code.');
   }
   return warnings;
 }
 
 const STATUSES = ['fixed', 'unverified', 'remaining', 'new', 'confirmed', 'settled', 'undecided'];
 
-export function compareA11y(before, after) {
+export const compareA11y = (before, after) => compareRules(before, after, { identities: IDENTITIES, keyOf: elementKey });
+
+/**
+ * Compare two summaries made of rules and the elements that fail them.
+ *
+ * @param {Function[]} options.identities ways to recognise an element after an edit, most certain first
+ * @param {Function} options.keyOf tells elements within one summary apart
+ * @param {Function} [options.distance] how far apart two elements that look the same are
+ */
+export function compareRules(before, after, { identities, keyOf, distance }) {
   const devices = before.settings.devices.filter((device) => after.settings.devices.includes(device));
   if (!devices.length) throw new Error('These results share no device, so there is nothing to compare');
   // Failing rules last: only they know whether the check is scored.
@@ -93,18 +125,18 @@ export function compareA11y(before, after) {
   const rules = [...known.values()].map(({ id, title, scored = false }) => {
     const byStatus = Object.fromEntries(STATUSES.map((status) => [status, new Map()]));
     for (const device of devices) {
-      for (const [status, elements] of Object.entries(judge(before, after, id, device))) {
+      for (const [status, elements] of Object.entries(judge(before, after, id, device, { identities, distance }))) {
         for (const element of elements) {
-          const seen = byStatus[status].get(elementKey(element)) ?? { ...element, devices: [] };
+          const seen = byStatus[status].get(keyOf(element)) ?? { ...element, devices: [] };
           seen.devices.push(device);
-          byStatus[status].set(elementKey(element), seen);
+          byStatus[status].set(keyOf(element), seen);
         }
       }
     }
     return { id, title, scored, ...Object.fromEntries(STATUSES.map((status) => [status, [...byStatus[status].values()]])) };
   }).filter((rule) => STATUSES.some((status) => rule[status].length));
   return {
-    warnings: findWarnings(before, after, devices, rules),
+    warnings: findWarnings(before, after, devices, rules, keyOf),
     devices,
     scores: Object.fromEntries(devices.map((device) => [device, { before: before.scores[device], after: after.scores[device] }])),
     rules,

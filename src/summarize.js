@@ -2,7 +2,7 @@ import { findHotspots } from './hotspots.js';
 import { findFailingInsights, findRenderBlocking } from './insights.js';
 import { cleanSourcePath, createResolver, packageOf } from './sources.js';
 import { median } from './stats.js';
-import { redirectWarning } from './warnings.js';
+import { DEV_URL, isLocal, redirectWarning } from './warnings.js';
 
 export const METRICS = [
   { key: 'fcp', audit: 'first-contentful-paint', label: 'FCP', unit: 'ms' },
@@ -129,7 +129,6 @@ function fingerprint(lhr) {
     .sort();
 }
 
-const DEV_URL = /\/@vite\/client|\/@react-refresh|\/_next\/static\/development\/|hmr-client|webpack-dev-server|react-refresh/;
 const DEV_SOURCE = /react-dom[^/]*\.development\.js/;
 
 function findWarnings(lhr, lhrs, profiled, hotspots) {
@@ -142,7 +141,7 @@ function findWarnings(lhr, lhrs, profiled, hotspots) {
   const redirect = redirectWarning(lhr);
   if (redirect) warnings.push(redirect);
   const text = requests.filter((r) => ['Script', 'Stylesheet'].includes(r.resourceType) && r.resourceSize > 10_000);
-  if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(lhr.finalDisplayedUrl).hostname)
+  if (isLocal(lhr.finalDisplayedUrl)
     && text.length && text.every((r) => r.transferSize >= r.resourceSize)) {
     warnings.push('The local server sends JS and CSS uncompressed. A production host probably compresses them, so load times here are pessimistic.');
   }

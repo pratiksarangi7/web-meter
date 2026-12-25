@@ -12,9 +12,9 @@ const USAGE = `Usage:
   cli.js compare <before> <after>    Judge whether a change made a real difference
 
 Options for measure:
-  --category <name>       performance (default) or accessibility
+  --category <name>       performance (default), accessibility or best-practices
   --label <name>          Name to save the result under (default: baseline)
-  --form-factor <device>  mobile or desktop (default: mobile; accessibility checks both)
+  --form-factor <device>  mobile or desktop (default: mobile; the other categories check both)
   --force                 Replace an existing result with the same label
 
 Options for measuring performance:
@@ -56,12 +56,43 @@ async function loadMeasure() {
   }
 }
 
+/** Categories that run once per device and list what fails. Loaded on use, because Lighthouse is slow to import. */
+const BY_DEVICE = {
+  accessibility: {
+    measuring: async () => ({
+      measure: (await loadMeasure()).measureA11y,
+      summarize: (await import('./a11y.js')).summarizeA11y,
+      format: (await import('./a11y-format.js')).formatA11ySummary,
+    }),
+    comparing: async () => ({
+      compare: (await import('./a11y-compare.js')).compareA11y,
+      format: (await import('./a11y-format.js')).formatA11yComparison,
+    }),
+  },
+  'best-practices': {
+    measuring: async () => ({
+      measure: (await loadMeasure()).measureBestPractices,
+      summarize: (await import('./best-practices.js')).summarizeBestPractices,
+      format: (await import('./best-practices-format.js')).formatBestPracticesSummary,
+    }),
+    comparing: async () => ({
+      compare: (await import('./best-practices.js')).compareBestPractices,
+      format: (await import('./best-practices-format.js')).formatBestPracticesComparison,
+    }),
+  },
+};
+
+const comparingPerformance = async () => ({
+  compare: (await import('./compare.js')).compare,
+  format: (await import('./format.js')).formatComparison,
+});
+
 async function runMeasure(args, flags) {
   if (args.length !== 1) throw new UsageError('measure takes exactly one URL');
   const url = checkUrl(args[0]);
-  const category = checkChoice('category', flags.category, ['performance', 'accessibility']);
+  const category = checkChoice('category', flags.category, ['performance', ...Object.keys(BY_DEVICE)]);
   const out = path.join(flags.dir, checkLabel(flags.label));
-  const run = category === 'accessibility' ? prepareA11y(url, flags) : preparePerformance(url, flags);
+  const run = category === 'performance' ? preparePerformance(url, flags) : prepareByDevice(url, category, flags);
   if (existsSync(path.join(out, 'summary.json')) && !flags.force) {
     throw new UsageError(`"${flags.label}" already exists in ${flags.dir}. Pick another --label, or pass --force to replace it.`);
   }
@@ -69,7 +100,7 @@ async function runMeasure(args, flags) {
 
   await mkdir(out, { recursive: true });
   await writeFile(path.join(flags.dir, '.gitignore'), '*\n');
-  // The other category names its raw files differently, so replacing a result could leave them behind.
+  // Performance names its raw files differently, so replacing a result could leave them behind.
   await Promise.all(RAW_FILES.map((name) => rm(path.join(out, name), { force: true })));
   await writeFile(path.join(out, 'summary.json'), JSON.stringify(summary, null, 2));
   for (const [name, lhr] of Object.entries(raw)) await writeFile(path.join(out, name), JSON.stringify(lhr));
@@ -78,21 +109,19 @@ async function runMeasure(args, flags) {
 }
 
 /** Check the flags now, and return the function that does the measuring. */
-function prepareA11y(url, flags) {
+function prepareByDevice(url, category, flags) {
   for (const name of ['runs', 'throttling', 'no-profile']) {
     if (flags[name] !== undefined) throw new UsageError(`--${name} only applies to performance`);
   }
   const device = flags['form-factor'];
   const devices = device === undefined ? ['mobile', 'desktop'] : [checkChoice('form-factor', device, ['mobile', 'desktop'])];
   return async () => {
-    const { measureA11y } = await loadMeasure();
-    const { summarizeA11y } = await import('./a11y.js');
-    const { formatA11ySummary } = await import('./a11y-format.js');
-    const results = await measureA11y(url, { devices, log: (line) => console.error(line) });
-    const summary = summarizeA11y(results);
+    const { measure, summarize, format } = await BY_DEVICE[category].measuring();
+    const results = await measure(url, { devices, log: (line) => console.error(line) });
+    const summary = summarize(results);
     return {
       summary,
-      report: formatA11ySummary(summary),
+      report: format(summary),
       raw: Object.fromEntries(results.map((result) => [`lighthouse-${result.device}.json`, result.lhr])),
     };
   };
@@ -124,17 +153,11 @@ async function readSummary(dir, label) {
 async function runCompare(args, flags) {
   if (args.length !== 2) throw new UsageError('compare takes two labels');
   const [before, after] = await Promise.all(args.map((label) => readSummary(flags.dir, label)));
-  // Results saved before accessibility was added have no category.
+  // Results saved before other categories were added have no category.
   const [category, other] = [before, after].map((summary) => summary.category ?? 'performance');
   if (category !== other) throw new UsageError(`"${args[0]}" measured ${category} and "${args[1]}" measured ${other}, so they can't be compared`);
-  if (category === 'accessibility') {
-    const { compareA11y } = await import('./a11y-compare.js');
-    const { formatA11yComparison } = await import('./a11y-format.js');
-    return console.log(formatA11yComparison(compareA11y(before, after), ...args));
-  }
-  const { compare } = await import('./compare.js');
-  const { formatComparison } = await import('./format.js');
-  console.log(formatComparison(compare(before, after), ...args));
+  const { compare, format } = await (BY_DEVICE[category]?.comparing ?? comparingPerformance)();
+  console.log(format(compare(before, after), ...args));
 }
 
 async function main() {

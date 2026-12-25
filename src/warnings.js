@@ -1,3 +1,8 @@
+/** Requests that only a dev server makes. */
+export const DEV_URL = /\/@vite\/client|\/@react-refresh|\/_next\/static\/development\/|hmr-client|webpack-dev-server|react-refresh/;
+
+export const isLocal = (url) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(url).hostname);
+
 /** The page a URL names, including hash routes such as #/login but not anchors such as #top. */
 function pathOf(url) {
   const { pathname, hash } = new URL(url);

@@ -1,6 +1,6 @@
 import { devToolsWarning, redirectWarning } from './warnings.js';
 
-const round = (value) => Number(value.toFixed(1));
+export const round = (value) => Number(value.toFixed(1));
 
 /** The same place can hold different elements on each device, so the path alone isn't enough. */
 export const elementKey = (element) => JSON.stringify([element.path, element.snippet]);
@@ -48,16 +48,16 @@ function undecidedRules({ lhr, axe }) {
 }
 
 /** Combine each device's rules, so an element that fails on both is listed once. */
-function mergeDevices(results, findRules) {
+export function mergeDevices(results, findRules, keyOf = elementKey) {
   const rules = new Map();
   for (const result of results) {
     for (const { elements, pointsLost, ...rule } of findRules(result)) {
       const merged = rules.get(rule.id) ?? { ...rule, pointsLost: {}, elements: new Map() };
       if (pointsLost !== undefined) merged.pointsLost[result.device] = pointsLost;
       for (const element of elements) {
-        const seen = merged.elements.get(elementKey(element)) ?? { ...element, devices: [] };
+        const seen = merged.elements.get(keyOf(element)) ?? { ...element, devices: [] };
         seen.devices.push(result.device);
-        merged.elements.set(elementKey(element), seen);
+        merged.elements.set(keyOf(element), seen);
       }
       rules.set(rule.id, merged);
     }

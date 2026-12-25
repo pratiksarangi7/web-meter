@@ -95,29 +95,39 @@ export async function measure(url, { runs, formFactor, throttling, profile, log 
   }
 }
 
+const runCategoryOnce = (url, category, device) => runOnce(url, { category, formFactor: device, throttling: 'provided' });
+
 async function runA11yOnce(url, device) {
-  const { lhr, artifacts } = await runOnce(url, { category: 'accessibility', formFactor: device, throttling: 'provided' });
+  const { lhr, artifacts } = await runCategoryOnce(url, 'accessibility', device);
   const axe = artifacts.Accessibility;
   // Lighthouse reports a crash here as dozens of separate failed audits.
   if (!axe?.violations) throw new Error(`The accessibility checks could not run: ${axe?.message ?? 'no result'}`);
   return { lhr, axe };
 }
 
+async function runBestPracticesOnce(url, device) {
+  const { lhr, artifacts } = await runCategoryOnce(url, 'best-practices', device);
+  return { lhr, sourceMaps: artifacts.SourceMaps, scripts: artifacts.Scripts };
+}
+
 /**
- * Run Lighthouse's accessibility checks once per device. They look at the finished page rather
- * than at timings, so there is nothing to average and no reason to slow the page down.
+ * Run a category's checks once per device. They look at the finished page rather than at
+ * timings, so there is nothing to average and no reason to slow the page down.
  */
-export async function measureA11y(url, { devices, log }) {
+async function measureDevices(url, category, runDevice, { devices, log }) {
   await checkReachable(url);
   const results = [];
   for (const device of devices) {
-    const { lhr, axe } = await withRetry(
-      () => runA11yOnce(url, device),
+    const result = await withRetry(
+      () => runDevice(url, device),
       (error) => log(`${device} run failed (${error.message}), retrying once`),
     );
-    results.push({ device, lhr, axe });
-    const { score } = lhr.categories.accessibility;
+    results.push({ device, ...result });
+    const { score } = result.lhr.categories[category];
     log(`${device}: score ${score === null ? 'unknown' : Math.round(score * 100)}`);
   }
   return results;
 }
+
+export const measureA11y = (url, options) => measureDevices(url, 'accessibility', runA11yOnce, options);
+export const measureBestPractices = (url, options) => measureDevices(url, 'best-practices', runBestPracticesOnce, options);

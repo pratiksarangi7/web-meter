@@ -4,11 +4,11 @@ const MAX_REASONS = 2;
 
 const LIMITS = 'Automated checks find only some accessibility problems, so a score of 100 does not mean the page is accessible or meets WCAG. This covers one page as it first loads: menus, dialogs, iframes, content that appears more than a few seconds after loading and anything behind a login were not checked.';
 
-const clean = (text, length = 160) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, length);
-const code = (text) => `\`${clean(text, 220)}\``;
-const join = (sections) => sections.map((lines) => lines.join('\n')).join('\n\n');
-const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
-const score = (n) => (n === null ? 'unknown' : String(n));
+export const clean = (text, length = 160) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, length);
+export const code = (text) => `\`${clean(text, 220)}\``;
+export const join = (sections) => sections.map((lines) => lines.join('\n')).join('\n\n');
+export const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+export const score = (n) => (n === null ? 'unknown' : String(n));
 
 /** Checks with many ways to pass list every one that wasn't used, which says little after the first few. */
 function reasonText(reasons) {
@@ -73,7 +73,14 @@ export function formatA11ySummary(summary) {
   return join(sections);
 }
 
-export function formatA11yComparison(result, beforeName, afterName) {
+const FIXED_ELEMENTS = 'Make sure these still render, because hidden or removed elements count too';
+
+export const formatA11yComparison = (result, beforeName, afterName) => formatRuleComparison(result, beforeName, afterName, {
+  linesOf: elementLines, limits: LIMITS, fixedNote: FIXED_ELEMENTS,
+});
+
+/** @param {Function} options.linesOf turns a rule's elements into lines, given the devices compared */
+export function formatRuleComparison(result, beforeName, afterName, { linesOf, limits, fixedNote }) {
   const total = (status) => result.rules.reduce((sum, rule) => sum + rule[status].length, 0);
   const sections = [[
     `# ${beforeName} → ${afterName}`,
@@ -87,7 +94,7 @@ export function formatA11yComparison(result, beforeName, afterName) {
       '| :- | -: | -: | -: | -: |',
       ...failing.map((rule) => `| ${rule.id} | ${rule.fixed.length} | ${rule.remaining.length} | ${rule.new.length + rule.confirmed.length} | ${rule.unverified.length} |`),
       `| **Total** | ${total('fixed')} | ${total('remaining')} | ${total('new') + total('confirmed')} | ${total('unverified')} |`,
-      ...(result.devices.length > 1 ? ['', 'An element that changed on only one device is counted in two columns.'] : []),
+      ...(result.devices.length > 1 ? ['', 'Anything that changed on only one device is counted in two columns.'] : []),
     ]);
   } else sections.push(['No failures in either result.']);
   for (const [status, heading] of [
@@ -97,12 +104,12 @@ export function formatA11yComparison(result, beforeName, afterName) {
     ['unverified', '## Unverified: no longer reported, but the check could not decide or did not run'],
     ['undecided', '## Still could not be decided'],
     ['settled', '## Could not be decided before, no longer reported'],
-    ['fixed', '## Fixed: no longer reported. Make sure these still render, because hidden or removed elements count too'],
+    ['fixed', `## Fixed: no longer reported. ${fixedNote}`],
   ]) {
     const lines = result.rules.filter((rule) => rule[status].length)
-      .flatMap((rule) => [`### ${rule.id}`, ...elementLines(rule[status], result.devices)]);
+      .flatMap((rule) => [`### ${rule.id}`, ...linesOf(rule[status], result.devices)]);
     if (lines.length) sections.push([heading, ...lines]);
   }
-  sections.push([LIMITS]);
+  sections.push([limits]);
   return join(sections);
 }
