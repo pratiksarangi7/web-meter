@@ -99,7 +99,32 @@ Each label gets a folder under `~/.web-meter/<project>-<id>/`. That is outside t
 | :- | :- |
 | `summary.md` | The report Claude reads |
 | `summary.json` | The data `compare` uses, including every run's values |
-| `lighthouse.json` | The full result of the representative run, for looking up details |
+| `lighthouse.json` | The full result of the representative run, for looking up details. Accessibility saves one per device instead: `lighthouse-mobile.json` and `lighthouse-desktop.json` |
+
+## How accessibility differs
+
+Code: `src/axe-gatherer.js`, `src/a11y.js`, `src/a11y-compare.js`, `src/a11y-format.js`, `skills/accessibility/SKILL.md`
+
+`/web-meter:accessibility` follows the same loop, but the measurement is a different kind of thing. Performance is a noisy number. Accessibility is a list of elements that pass or fail.
+
+- **One run per device, no throttling.** The checks look at the finished page, so there is no noise to average. Mobile and desktop are both checked because a layout can show different elements on each. A dev server is fine.
+- **Elements, not scores.** Each check is all or nothing, so partial progress on it earns nothing. The score can also jump for other reasons. In the practice app (`examples/inaccessible-react-app`), naming three of the four icon buttons takes mobile from 29 to 53 while the button check still fails, because the first `aria-label` makes five ARIA checks apply and they pass.
+- **Undecided checks are reported.** The engine under Lighthouse, axe, says when it can't tell. Lighthouse drops that and passes the check. It also asks axe for only the first such element, so the CLI adjusts that call to get them all.
+
+`compare` pairs up the failing elements of each check on each device. An edit can move an element or rename its class, so it tries several ways to recognise one, most certain first: position in the page with its HTML tag and text, then selector with tag and text, then tag and text, then position alone. What is left over decides the verdict:
+
+| Failing before? | Failing after? | Verdict |
+| :- | :- | :- |
+| Yes | No | fixed |
+| Yes | Yes | remaining |
+| No | Yes | new |
+| Yes | The check couldn't decide, or didn't run | unverified |
+
+Elements that were undecided before are followed too, so a failure that was undecided earlier isn't blamed on the edit. "Fixed" means no longer reported: hiding or deleting an element has the same effect, so the report lists those elements and Claude checks that they still render.
+
+It warns when nothing changed, when the two pages differ, and when a check no longer finds anything to test, because a page that crashed has no failing buttons either.
+
+Automated checks find only part of the problems, so the skill also has Claude read the components for what they miss, such as a `div` with a click handler that the keyboard can't reach.
 
 ## Where it can be wrong
 
@@ -109,4 +134,4 @@ Each label gets a folder under `~/.web-meter/<project>-<id>/`. That is outside t
 
 ## Reading the code
 
-Start with `src/cli.js`, which connects everything, then follow `measure.js` → `summarize.js` → `compare.js`. Read `skills/audit/SKILL.md` last to see how Claude is told to use it all. The tests in `test/` are short and show the expected behaviour of each part.
+Start with `src/cli.js`, which connects everything, then follow `measure.js` → `summarize.js` → `compare.js`. For accessibility, follow `measure.js` → `a11y.js` → `a11y-compare.js`. Read the `SKILL.md` files last to see how Claude is told to use it all. The tests in `test/` are short and show the expected behaviour of each part.

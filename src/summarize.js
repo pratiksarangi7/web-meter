@@ -2,6 +2,7 @@ import { findHotspots } from './hotspots.js';
 import { findFailingInsights, findRenderBlocking } from './insights.js';
 import { cleanSourcePath, createResolver, packageOf } from './sources.js';
 import { median } from './stats.js';
+import { redirectWarning } from './warnings.js';
 
 export const METRICS = [
   { key: 'fcp', audit: 'first-contentful-paint', label: 'FCP', unit: 'ms' },
@@ -138,10 +139,8 @@ function findWarnings(lhr, lhrs, profiled, hotspots) {
   if (requests.some((r) => DEV_URL.test(r.url)) || sources.some((source) => DEV_SOURCE.test(source))) {
     warnings.push('This is a development build. Its timings and bundle sizes say little about production. Measure a production build instead.');
   }
-  const path = (url) => new URL(url).pathname.replace(/\/$/, '');
-  if (path(lhr.requestedUrl) !== path(lhr.finalDisplayedUrl)) {
-    warnings.push(`The page redirected to ${lhr.finalDisplayedUrl}, so that is what was measured (a login page, perhaps?).`);
-  }
+  const redirect = redirectWarning(lhr);
+  if (redirect) warnings.push(redirect);
   const text = requests.filter((r) => ['Script', 'Stylesheet'].includes(r.resourceType) && r.resourceSize > 10_000);
   if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(lhr.finalDisplayedUrl).hostname)
     && text.length && text.every((r) => r.transferSize >= r.resourceSize)) {
@@ -172,6 +171,7 @@ export function summarize(lhrs, profiled) {
 
   const summary = {
     version: 1,
+    category: 'performance',
     url: lhr.requestedUrl,
     finalUrl: lhr.finalDisplayedUrl,
     measuredAt: lhr.fetchTime,

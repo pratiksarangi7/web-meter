@@ -1,6 +1,13 @@
 import * as chromeLauncher from 'chrome-launcher';
-import lighthouse, { desktopConfig } from 'lighthouse';
+import lighthouse, { defaultConfig, desktopConfig } from 'lighthouse';
+import AxeGatherer from './axe-gatherer.js';
 
+const A11Y_CONFIG = {
+  ...defaultConfig,
+  artifacts: defaultConfig.artifacts.map((artifact) => (
+    artifact.id === 'Accessibility' ? { ...artifact, gatherer: { implementation: AxeGatherer } } : artifact
+  )),
+};
 const PROFILER_CATEGORY = 'disabled-by-default-v8.cpu_profiler';
 
 // Lighthouse's desktop preset leaves the network unthrottled outside simulate
@@ -16,7 +23,7 @@ const DESKTOP = {
   },
 };
 
-async function runOnce(url, { formFactor, throttling, profile }) {
+async function runOnce(url, { category = 'performance', formFactor, throttling, profile }) {
   // A new browser each time, so no run inherits another's cache or JIT state.
   const chrome = await chromeLauncher.launch({ chromeFlags: ['--headless=new'] });
   try {
@@ -24,12 +31,12 @@ async function runOnce(url, { formFactor, throttling, profile }) {
       port: chrome.port,
       output: 'json',
       logLevel: 'error',
-      onlyCategories: ['performance'],
+      onlyCategories: [category],
       disableFullPageScreenshot: true,
       ...(formFactor === 'desktop' ? DESKTOP : {}),
       throttlingMethod: throttling,
       ...(profile ? { additionalTraceCategories: PROFILER_CATEGORY } : {}),
-    });
+    }, category === 'accessibility' ? A11Y_CONFIG : undefined);
     const { runtimeError } = result.lhr;
     if (runtimeError) throw new Error(`${runtimeError.code}: ${runtimeError.message}`);
     return result;
@@ -86,4 +93,31 @@ export async function measure(url, { runs, formFactor, throttling, profile, log 
     log(`profiling run failed (${error.message}); continuing without CPU hotspots`);
     return { lhrs, profiled: null };
   }
+}
+
+async function runA11yOnce(url, device) {
+  const { lhr, artifacts } = await runOnce(url, { category: 'accessibility', formFactor: device, throttling: 'provided' });
+  const axe = artifacts.Accessibility;
+  // Lighthouse reports a crash here as dozens of separate failed audits.
+  if (!axe?.violations) throw new Error(`The accessibility checks could not run: ${axe?.message ?? 'no result'}`);
+  return { lhr, axe };
+}
+
+/**
+ * Run Lighthouse's accessibility checks once per device. They look at the finished page rather
+ * than at timings, so there is nothing to average and no reason to slow the page down.
+ */
+export async function measureA11y(url, { devices, log }) {
+  await checkReachable(url);
+  const results = [];
+  for (const device of devices) {
+    const { lhr, axe } = await withRetry(
+      () => runA11yOnce(url, device),
+      (error) => log(`${device} run failed (${error.message}), retrying once`),
+    );
+    results.push({ device, lhr, axe });
+    const { score } = lhr.categories.accessibility;
+    log(`${device}: score ${score === null ? 'unknown' : Math.round(score * 100)}`);
+  }
+  return results;
 }

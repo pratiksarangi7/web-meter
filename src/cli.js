@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -12,17 +12,22 @@ const USAGE = `Usage:
   cli.js compare <before> <after>    Judge whether a change made a real difference
 
 Options for measure:
+  --category <name>       performance (default) or accessibility
   --label <name>          Name to save the result under (default: baseline)
+  --form-factor <device>  mobile or desktop (default: mobile; accessibility checks both)
+  --force                 Replace an existing result with the same label
+
+Options for measuring performance:
   --runs <n>              Measured runs, 1 to 10 (default: 5)
-  --form-factor <device>  mobile or desktop (default: mobile)
   --throttling <method>   devtools (real, default) or simulate (faster, as in
                           PageSpeed Insights, but unreliable for client-rendered apps)
   --no-profile            Skip the extra CPU-profiling run
-  --force                 Replace an existing result with the same label
 
 Options for both:
   --dir <path>            Where results live
                           (default: ~/.web-meter/<project>)`;
+
+const RAW_FILES = ['lighthouse.json', 'lighthouse-mobile.json', 'lighthouse-desktop.json'];
 
 class UsageError extends Error {}
 
@@ -44,7 +49,7 @@ function checkUrl(input) {
 
 async function loadMeasure() {
   try {
-    return (await import('./measure.js')).measure;
+    return await import('./measure.js');
   } catch (error) {
     if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
     throw new Error(`Lighthouse isn't installed. Run: npm ci --prefix "${ROOT}"`);
@@ -54,30 +59,60 @@ async function loadMeasure() {
 async function runMeasure(args, flags) {
   if (args.length !== 1) throw new UsageError('measure takes exactly one URL');
   const url = checkUrl(args[0]);
-  const runs = Number(flags.runs);
-  if (!Number.isInteger(runs) || runs < 1 || runs > 10) throw new UsageError('--runs must be a whole number from 1 to 10');
-  const formFactor = checkChoice('form-factor', flags['form-factor'], ['mobile', 'desktop']);
-  const throttling = checkChoice('throttling', flags.throttling, ['devtools', 'simulate']);
+  const category = checkChoice('category', flags.category, ['performance', 'accessibility']);
   const out = path.join(flags.dir, checkLabel(flags.label));
+  const run = category === 'accessibility' ? prepareA11y(url, flags) : preparePerformance(url, flags);
   if (existsSync(path.join(out, 'summary.json')) && !flags.force) {
     throw new UsageError(`"${flags.label}" already exists in ${flags.dir}. Pick another --label, or pass --force to replace it.`);
   }
-
-  const measure = await loadMeasure();
-  const { summarize } = await import('./summarize.js');
-  const { formatSummary } = await import('./format.js');
-  const { lhrs, profiled } = await measure(url, {
-    runs, formFactor, throttling, profile: !flags['no-profile'], log: (line) => console.error(line),
-  });
-  const { summary, representative } = summarize(lhrs, profiled);
-  const report = formatSummary(summary);
+  const { summary, report, raw } = await run();
 
   await mkdir(out, { recursive: true });
   await writeFile(path.join(flags.dir, '.gitignore'), '*\n');
+  // The other category names its raw files differently, so replacing a result could leave them behind.
+  await Promise.all(RAW_FILES.map((name) => rm(path.join(out, name), { force: true })));
   await writeFile(path.join(out, 'summary.json'), JSON.stringify(summary, null, 2));
-  await writeFile(path.join(out, 'lighthouse.json'), JSON.stringify(representative));
+  for (const [name, lhr] of Object.entries(raw)) await writeFile(path.join(out, name), JSON.stringify(lhr));
   await writeFile(path.join(out, 'summary.md'), `${report}\n`);
   console.log(`${report}\n\nSaved to ${out}/`);
+}
+
+/** Check the flags now, and return the function that does the measuring. */
+function prepareA11y(url, flags) {
+  for (const name of ['runs', 'throttling', 'no-profile']) {
+    if (flags[name] !== undefined) throw new UsageError(`--${name} only applies to performance`);
+  }
+  const device = flags['form-factor'];
+  const devices = device === undefined ? ['mobile', 'desktop'] : [checkChoice('form-factor', device, ['mobile', 'desktop'])];
+  return async () => {
+    const { measureA11y } = await loadMeasure();
+    const { summarizeA11y } = await import('./a11y.js');
+    const { formatA11ySummary } = await import('./a11y-format.js');
+    const results = await measureA11y(url, { devices, log: (line) => console.error(line) });
+    const summary = summarizeA11y(results);
+    return {
+      summary,
+      report: formatA11ySummary(summary),
+      raw: Object.fromEntries(results.map((result) => [`lighthouse-${result.device}.json`, result.lhr])),
+    };
+  };
+}
+
+function preparePerformance(url, flags) {
+  const runs = Number(flags.runs ?? 5);
+  if (!Number.isInteger(runs) || runs < 1 || runs > 10) throw new UsageError('--runs must be a whole number from 1 to 10');
+  const formFactor = checkChoice('form-factor', flags['form-factor'] ?? 'mobile', ['mobile', 'desktop']);
+  const throttling = checkChoice('throttling', flags.throttling ?? 'devtools', ['devtools', 'simulate']);
+  return async () => {
+    const { measure } = await loadMeasure();
+    const { summarize } = await import('./summarize.js');
+    const { formatSummary } = await import('./format.js');
+    const { lhrs, profiled } = await measure(url, {
+      runs, formFactor, throttling, profile: !flags['no-profile'], log: (line) => console.error(line),
+    });
+    const { summary, representative } = summarize(lhrs, profiled);
+    return { summary, report: formatSummary(summary), raw: { 'lighthouse.json': representative } };
+  };
 }
 
 async function readSummary(dir, label) {
@@ -88,9 +123,17 @@ async function readSummary(dir, label) {
 
 async function runCompare(args, flags) {
   if (args.length !== 2) throw new UsageError('compare takes two labels');
+  const [before, after] = await Promise.all(args.map((label) => readSummary(flags.dir, label)));
+  // Results saved before accessibility was added have no category.
+  const [category, other] = [before, after].map((summary) => summary.category ?? 'performance');
+  if (category !== other) throw new UsageError(`"${args[0]}" measured ${category} and "${args[1]}" measured ${other}, so they can't be compared`);
+  if (category === 'accessibility') {
+    const { compareA11y } = await import('./a11y-compare.js');
+    const { formatA11yComparison } = await import('./a11y-format.js');
+    return console.log(formatA11yComparison(compareA11y(before, after), ...args));
+  }
   const { compare } = await import('./compare.js');
   const { formatComparison } = await import('./format.js');
-  const [before, after] = await Promise.all(args.map((label) => readSummary(flags.dir, label)));
   console.log(formatComparison(compare(before, after), ...args));
 }
 
@@ -105,10 +148,12 @@ async function main() {
       allowPositionals: true,
       options: {
         label: { type: 'string', default: 'baseline' },
-        runs: { type: 'string', default: '5' },
-        'form-factor': { type: 'string', default: 'mobile' },
-        throttling: { type: 'string', default: 'devtools' },
-        'no-profile': { type: 'boolean', default: false },
+        category: { type: 'string', default: 'performance' },
+        // No defaults here: they depend on the category.
+        runs: { type: 'string' },
+        'form-factor': { type: 'string' },
+        throttling: { type: 'string' },
+        'no-profile': { type: 'boolean' },
         force: { type: 'boolean', default: false },
         dir: { type: 'string', default: defaultResultsDir(process.cwd()) },
         help: { type: 'boolean', short: 'h', default: false },

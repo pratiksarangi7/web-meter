@@ -1,10 +1,10 @@
 # Web Meter
 
-A Claude Code plugin that finds what makes a React page slow, fixes it in your code, and proves the fix worked.
+A Claude Code plugin that finds what makes a React page slow or hard to use with assistive technology, fixes it in your code, and proves the fix worked.
 
 Lighthouse measures well but answers with a long list of generic audits. This plugin splits the remaining work in two:
 
-- **The CLI does the deterministic part.** It runs Lighthouse five times, condenses the results into about a page of text, resolves slow functions to source files, and decides whether a change is real or noise.
+- **The CLI does the deterministic part.** For performance it runs Lighthouse five times, condenses the results into about a page of text, resolves slow functions to source files, and decides whether a change is real or noise. For accessibility it lists the failing elements on mobile and desktop, and tracks each one between measurements.
 - **Claude Code does the reasoning.** It ties each problem to a file, proposes a fix, applies it, and measures again.
 
 There is no API key and no separate service.
@@ -29,12 +29,13 @@ On Claude Code older than 2.1.275, use two commands:
 Inside your React project:
 
 ```
-/web-meter:audit http://localhost:4173/
+/web-meter:audit http://localhost:4173/          # performance
+/web-meter:accessibility http://localhost:4173/
 ```
 
-You can also just ask "why is my home page slow?".
+You can also just ask "why is my home page slow?" or "is this page accessible?".
 
-`examples/slow-react-app` is a small app with deliberate problems to practise on:
+Two small apps have deliberate problems to practise on: `examples/slow-react-app` and `examples/inaccessible-react-app` (port 4174).
 
 ```bash
 cd examples/slow-react-app
@@ -50,11 +51,13 @@ node src/cli.js measure http://localhost:4173/ --label after
 node src/cli.js compare baseline after
 ```
 
+For accessibility, add `--category accessibility` to `measure`. `compare` works out the category itself.
+
 Run `node src/cli.js --help` for the options. Results go to `~/.web-meter/`, in one folder per project, so your linters never see them.
 
 ## How it decides
 
-This section covers the main design choices. [workflow.md](workflow.md) explains the whole process step by step.
+This section covers the main design choices, for performance first. [workflow.md](workflow.md) explains the whole process step by step.
 
 **Real throttling, not simulated.** Lighthouse normally loads the page at full speed and estimates the slow version. For client-rendered React apps that estimate can be badly off: on the example app it gives FCP a perfect score at 0.8 s, while a page actually throttled to the same speed takes 5.7 s. Real throttling takes longer (about 18 s a run) and gives scores that differ from Chrome DevTools and PageSpeed Insights, which both simulate by default. `--throttling simulate` switches back, and every report says which method it used.
 
@@ -66,9 +69,13 @@ This section covers the main design choices. [workflow.md](workflow.md) explains
 
 **Checks on the measurement itself.** It warns about dev builds, redirects, missing source maps, a server still serving the old build, mismatched settings, and a machine that changed speed between measurements.
 
+**Accessibility is judged by element, not by score.** A check gives its points back only when every element passes, so fixing four of five unnamed buttons earns nothing for that check. The score can also jump without matching progress: adding the first `aria-label` makes several ARIA checks apply, and passing them raises it. `compare` lists each element as fixed, remaining, new or unverified instead. Elements are recognised even if an edit moved them or renamed a class. An element that was hidden or removed also stops failing, so the fixed ones are listed for checking.
+
+**Undecided checks are shown.** When a check can't tell, such as contrast over a gradient, Lighthouse counts it as a pass. The report lists those, and a failure that turns undecided is called unverified, not fixed.
+
 ## Limits
 
-One page at a time, loaded cold, without logging in. It can't measure INP, which needs real interaction.
+One page at a time, loaded cold, without logging in. It can't measure INP, which needs real interaction. Automated accessibility checks find only some problems, so a score of 100 doesn't mean a page is accessible or meets WCAG. Menus and dialogs that start closed, the contents of iframes, and content that appears more than a few seconds after loading aren't measured.
 
 ## Development
 
@@ -86,8 +93,13 @@ src/insights.js    failing Lighthouse insights → evidence
 src/hotspots.js    CPU profile → source functions
 src/compare.js     two summaries → verdicts
 src/format.js      text output
+src/axe-gatherer.js  Lighthouse's accessibility run, with every undecided element
+src/a11y.js        accessibility results → failing elements
+src/a11y-compare.js two accessibility summaries → what was fixed
+src/a11y-format.js  accessibility text output
+src/warnings.js    warnings both categories use
 src/results-dir.js where results are saved
-skills/audit/      instructions Claude follows
+skills/            instructions Claude follows, one skill per category
 ```
 
 `npm test` runs the unit tests. `claude plugin validate .` checks the plugin files. Raise `version` in `.claude-plugin/plugin.json` with each release, so installed copies update.
