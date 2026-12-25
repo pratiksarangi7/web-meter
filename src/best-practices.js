@@ -1,5 +1,5 @@
 import { compareRules } from './a11y-compare.js';
-import { mergeDevices, round } from './a11y.js';
+import { pointsOf, summarizeCategory } from './category.js';
 import { cleanSourcePath, createResolver } from './sources.js';
 import { DEV_URL, isLocal, redirectWarning } from './warnings.js';
 
@@ -122,8 +122,7 @@ function failingRules({ lhr, sourceMaps }) {
   const { auditRefs } = lhr.categories[CATEGORY];
   const resolve = createResolver(sourceMaps);
   const { origin } = new URL(lhr.finalDisplayedUrl);
-  const total = auditRefs.filter(({ id }) => Number.isFinite(lhr.audits[id].score))
-    .reduce((sum, ref) => sum + ref.weight, 0) || 1;
+  const points = pointsOf(lhr, CATEGORY);
   return auditRefs.flatMap(({ id, weight }) => {
     const audit = lhr.audits[id];
     // Informative checks never fail, whatever they find. The library list isn't a problem at all.
@@ -131,12 +130,12 @@ function failingRules({ lhr, sourceMaps }) {
     const elements = failed ? findingsOf(audit, resolve, origin) : [];
     if (!elements.length) return [];
     return [{
-      id, title: audit.title, scored: weight > 0, header: HEADER_CHECKS.has(id), pointsLost: round((weight / total) * 100), elements,
+      id, title: audit.title, scored: weight > 0, header: HEADER_CHECKS.has(id), pointsLost: points(weight), elements,
     }];
   });
 }
 
-function findWarnings(results, rules, errored) {
+function findWarnings(results, rules, failedToRun) {
   const warnings = new Set();
   for (const { lhr, scripts } of results) {
     const redirect = redirectWarning(lhr);
@@ -146,47 +145,14 @@ function findWarnings(results, rules, errored) {
     }
     for (const warning of lhr.runWarnings ?? []) warnings.add(`Lighthouse: ${warning}`);
   }
-  for (const { id, device, message } of errored) {
-    warnings.add(`The ${id} check failed to run on ${device} (${message}), so its result is unknown.`);
-  }
+  for (const warning of failedToRun) warnings.add(warning);
   if (isLocal(results[0].lhr.finalDisplayedUrl)) {
     warnings.add(`This is a local server, so whether the page itself is served over HTTPS was not tested${rules.some((rule) => rule.header) ? ' and the security headers are the ones it sends, not necessarily the ones your host sends' : ''}. Measure the deployed URL to check those.`);
   }
   return [...warnings];
 }
 
-/**
- * Condense one Lighthouse best-practices result per device into what fails and where. Findings are
- * kept in `elements`, as for accessibility, so both categories are compared by the same code.
- *
- * @param {Array<{device: string, lhr: object, sourceMaps?: object[], scripts?: object[]}>} results
- */
-export function summarizeBestPractices(results) {
-  const [{ lhr }] = results;
-  const audits = (result, mode) => result.lhr.categories[CATEGORY].auditRefs
-    .map(({ id }) => result.lhr.audits[id]).filter((audit) => audit.scoreDisplayMode === mode);
-  const rules = mergeDevices(results, failingRules, findingKey);
-  const errored = results.flatMap((result) => audits(result, 'error')
-    .map(({ id, errorMessage }) => ({ id, device: result.device, message: errorMessage })));
-  return {
-    version: 1,
-    category: CATEGORY,
-    url: lhr.requestedUrl,
-    finalUrl: lhr.finalDisplayedUrl,
-    measuredAt: lhr.fetchTime,
-    settings: { devices: results.map(({ device }) => device), lighthouse: lhr.lighthouseVersion },
-    warnings: findWarnings(results, rules, errored),
-    scores: Object.fromEntries(results.map((result) => {
-      const { score } = result.lhr.categories[CATEGORY];
-      return [result.device, score === null ? null : Math.round(score * 100)];
-    })),
-    rules,
-    undecided: [],
-    errored: errored.map(({ id, device }) => ({ id, device })),
-    notApplicable: Object.fromEntries(results.map((result) => [
-      result.device, audits(result, 'notApplicable').map((audit) => audit.id),
-    ])),
-  };
-}
+/** @param {Array<{device: string, lhr: object, sourceMaps?: object[], scripts?: object[]}>} results */
+export const summarizeBestPractices = (results) => summarizeCategory(results, CATEGORY, { failingRules, findWarnings, keyOf: findingKey });
 
 export const compareBestPractices = (before, after) => compareRules(before, after, { identities: IDENTITIES, keyOf: findingKey, distance });

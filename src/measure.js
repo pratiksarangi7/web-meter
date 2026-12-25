@@ -110,6 +110,11 @@ async function runBestPracticesOnce(url, device) {
   return { lhr, sourceMaps: artifacts.SourceMaps, scripts: artifacts.Scripts };
 }
 
+async function runSeoOnce(url, device) {
+  const { lhr, artifacts } = await runCategoryOnce(url, 'seo', device);
+  return { lhr, robotsTxt: artifacts.RobotsTxt, anchors: artifacts.AnchorElements, links: artifacts.LinkElements, metas: artifacts.MetaElements };
+}
+
 /**
  * Run a category's checks once per device. They look at the finished page rather than at
  * timings, so there is nothing to average and no reason to slow the page down.
@@ -131,3 +136,4 @@ async function measureDevices(url, category, runDevice, { devices, log }) {
 
 export const measureA11y = (url, options) => measureDevices(url, 'accessibility', runA11yOnce, options);
 export const measureBestPractices = (url, options) => measureDevices(url, 'best-practices', runBestPracticesOnce, options);
+export const measureSeo = (url, options) => measureDevices(url, 'seo', runSeoOnce, options);

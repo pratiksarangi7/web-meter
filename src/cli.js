@@ -12,7 +12,7 @@ const USAGE = `Usage:
   cli.js compare <before> <after>    Judge whether a change made a real difference
 
 Options for measure:
-  --category <name>       performance (default), accessibility or best-practices
+  --category <name>       performance (default), accessibility, best-practices or seo
   --label <name>          Name to save the result under (default: baseline)
   --form-factor <device>  mobile or desktop (default: mobile; the other categories check both)
   --force                 Replace an existing result with the same label
@@ -78,6 +78,17 @@ const BY_DEVICE = {
     comparing: async () => ({
       compare: (await import('./best-practices.js')).compareBestPractices,
       format: (await import('./best-practices-format.js')).formatBestPracticesComparison,
+    }),
+  },
+  seo: {
+    measuring: async () => ({
+      measure: (await loadMeasure()).measureSeo,
+      summarize: (await import('./seo.js')).summarizeSeo,
+      format: (await import('./seo-format.js')).formatSeoSummary,
+    }),
+    comparing: async () => ({
+      compare: (await import('./seo.js')).compareSeo,
+      format: (await import('./seo-format.js')).formatSeoComparison,
     }),
   },
 };

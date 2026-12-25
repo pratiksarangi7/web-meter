@@ -10,7 +10,7 @@ const CLI = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
 
 test('performance flags are refused for the other categories', () => {
-  for (const [category, ...flag] of [['accessibility', '--runs', '2'], ['best-practices', '--throttling', 'simulate'], ['best-practices', '--no-profile']]) {
+  for (const [category, ...flag] of [['accessibility', '--runs', '2'], ['best-practices', '--throttling', 'simulate'], ['best-practices', '--no-profile'], ['seo', '--runs', '2']]) {
     const { status, stderr } = cli('measure', 'http://localhost:1/', '--category', category, ...flag);
     assert.equal(status, 2);
     assert.match(stderr, /only applies to performance/);

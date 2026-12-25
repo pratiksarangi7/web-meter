@@ -10,7 +10,7 @@ function placeOf({ file, line, url, position }) {
   return url ? ` at ${code(position ? `${url}:${position}` : url)}` : '';
 }
 
-function findingLines(findings, allDevices) {
+export function findingLines(findings, allDevices) {
   const lines = findings.slice(0, MAX_FINDINGS).flatMap((finding) => {
     const notes = [
       ...(finding.count > 1 ? [`${finding.count} times`] : []),
@@ -25,7 +25,7 @@ function findingLines(findings, allDevices) {
   return hidden > 0 ? [...lines, `- and ${count(hidden, 'more finding')}, listed in summary.json`] : lines;
 }
 
-function ruleLines(rule, devices) {
+export function ruleLines(rule, devices) {
   const lost = Object.entries(rule.pointsLost).map(([device, points]) => `${points} on ${device}`).join(', ');
   return [
     `### ${rule.title} [${rule.id}]`,

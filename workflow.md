@@ -139,6 +139,22 @@ Code: `src/best-practices.js`, `src/best-practices-format.js`, `skills/best-prac
 
 Lighthouse tests for blocked pasting with an event that doesn't bubble. React listens at the root of the page, so it never sees that event, and the check passes. The skill has Claude search for `onPaste` instead.
 
+## How SEO differs
+
+Code: `src/seo.js`, `src/seo-format.js`, `skills/seo/SKILL.md`
+
+`/web-meter:seo` works like best practices: one run per device, a list of failures, and the same comparison code. It adds what Lighthouse's results leave out:
+
+- **A missing `robots.txt` looks like a broken one.** Single-page apps are often served with a fallback that answers every unknown path with `index.html`. Lighthouse then reports the HTML as syntax errors. The CLI recognises this and lists one finding.
+- **Vague links have no location.** Lighthouse gives only their text and target, so the CLI finds them among the page's links.
+- **A canonical link can name the wrong page and pass.** Lighthouse notices one that points to the home page only if it has the same origin, and a local build usually names the live site. The CLI compares the two and warns, also when a deployed page names a local address.
+- **A page can pass and still be blocked.** The check fails only if every crawler is blocked, and it reads only the first robots tag. The CLI warns about the others, in comparisons too.
+- **Page-wide checks have one finding.** If the canonical link fails for a different reason after an edit, it is remaining, not fixed and new.
+
+Being blocked from indexing costs at least 31 points, far more than any other check. It can also be deliberate, so the skill has Claude ask before allowing indexing.
+
+Lighthouse sees the page after its JavaScript ran. Many crawlers and most link previews don't run it, so the skill has Claude fetch the HTML the server sends and look for the title, description and text there.
+
 ## Where it can be wrong
 
 - **Claude's diagnosis can be wrong.** The re-measurement is there to catch that.
@@ -147,4 +163,4 @@ Lighthouse tests for blocked pasting with an event that doesn't bubble. React li
 
 ## Reading the code
 
-Start with `src/cli.js`, which connects everything, then follow `measure.js` → `summarize.js` → `compare.js`. For accessibility, follow `measure.js` → `a11y.js` → `a11y-compare.js`. For best practices, `measure.js` → `best-practices.js`. Read the `SKILL.md` files last to see how Claude is told to use it all. The tests in `test/` are short and show the expected behaviour of each part.
+Start with `src/cli.js`, which connects everything, then follow `measure.js` → `summarize.js` → `compare.js`. For accessibility, follow `measure.js` → `a11y.js` → `a11y-compare.js`. For best practices, `measure.js` → `best-practices.js`. For SEO, `measure.js` → `seo.js`. Read the `SKILL.md` files last to see how Claude is told to use it all. The tests in `test/` are short and show the expected behaviour of each part.
