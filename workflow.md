@@ -3,7 +3,7 @@
 The design rule: **code does everything that has a right answer, and Claude does everything that needs judgment.** Measuring, averaging and deciding whether a change is real happen in a Node CLI. Reading the project's code and choosing a fix happen in Claude, guided by a Markdown file.
 
 ```
-/web-meter:audit <url>
+/web-meter:performance <url>
       │
   SKILL.md ──► Claude ──► cli.js measure ──► summary (about a page of text)
                  │                              │
@@ -14,7 +14,7 @@ The design rule: **code does everything that has a right answer, and Claude does
 
 ## Step 1: Claude loads the skill
 
-`/web-meter:audit` puts `skills/audit/SKILL.md` into Claude's context. It holds the workflow and a list of React fixes, including ones that backfire. Its `allowed-tools` line lets Claude run the CLI without asking each time. There is no server or API key.
+`/web-meter:performance` puts `skills/performance/SKILL.md` into Claude's context. It holds the workflow and a list of React fixes, including ones that backfire. Its `allowed-tools` line lets Claude run the CLI without asking each time. There is no server or API key.
 
 ## Step 2: Claude serves a production build
 
@@ -154,6 +154,17 @@ Code: `src/seo.js`, `src/seo-format.js`, `skills/seo/SKILL.md`
 Being blocked from indexing costs at least 31 points, far more than any other check. It can also be deliberate, so the skill has Claude ask before allowing indexing.
 
 Lighthouse sees the page after its JavaScript ran. Many crawlers and most link previews don't run it, so the skill has Claude fetch the HTML the server sends and look for the title, description and text there.
+
+## How a full audit works
+
+Code: `skills/audit/SKILL.md`, `agents/auditor.md`
+
+`/web-meter:audit` covers all four categories. Only the diagnosis runs in parallel:
+
+1. **Measure, performance first and alone.** Its timings are skewed by anything else running on the machine, including other audits and subagents. The other three aren't timed, so they run together afterwards.
+2. **Diagnose in parallel.** Four `auditor` subagents each get one saved report, load that category's skill, and find the causes in the code. They have no editing tools and are told not to measure or change anything.
+3. **Merge.** The main Claude combines findings with the same cause, looks for fixes that conflict, and proposes one list.
+4. **Fix in one place.** The main Claude applies the fixes, because they often touch the same files. Performance is measured again before its own fixes start, and all four categories are measured at the end.
 
 ## Where it can be wrong
 

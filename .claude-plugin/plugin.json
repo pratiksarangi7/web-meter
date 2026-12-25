@@ -1,7 +1,7 @@
 {
   "name": "web-meter",
   "displayName": "Web Meter",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Audit a React page's performance, accessibility, best practices and SEO with Lighthouse, trace each problem to a file in your code, fix it, and re-measure to prove the fix worked.",
   "license": "MIT",
   "author": { "name": "pratik" },

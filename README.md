@@ -29,13 +29,16 @@ On Claude Code older than 2.1.275, use two commands:
 Inside your React project:
 
 ```
-/web-meter:audit http://localhost:4173/          # performance
+/web-meter:audit http://localhost:4173/            # all four categories
+/web-meter:performance http://localhost:4173/      # or one at a time
 /web-meter:accessibility http://localhost:4173/
 /web-meter:best-practices http://localhost:4173/
 /web-meter:seo http://localhost:4173/
 ```
 
-You can also just ask "why is my home page slow?", "is this page accessible?", "why are there errors in the console?" or "why doesn't Google show this page?".
+`audit` measures all four categories, then has four subagents diagnose them in parallel and merges their findings into one list of fixes. That uses more tokens than a single category, so use the others when you know what you are after.
+
+You can also just ask "what's wrong with this page?", "why is my home page slow?", "is this page accessible?", "why are there errors in the console?" or "why doesn't Google show this page?".
 
 Two small apps have deliberate problems to practise on: `examples/slow-react-app` and `examples/inaccessible-react-app` (port 4174).
 
@@ -112,7 +115,8 @@ src/seo-format.js  SEO text output
 src/category.js    the summary that best practices and SEO share
 src/warnings.js    warnings the categories share
 src/results-dir.js where results are saved
-skills/            instructions Claude follows, one skill per category
+skills/            instructions Claude follows: one skill per category, and audit for all four
+agents/auditor.md  the subagent that audit starts once per category
 ```
 
 `npm test` runs the unit tests. `claude plugin validate .` checks the plugin files. Raise `version` in `.claude-plugin/plugin.json` with each release, so installed copies update.
