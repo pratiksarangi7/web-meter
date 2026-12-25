@@ -3,6 +3,8 @@
   "displayName": "Web Meter",
   "version": "0.5.0",
   "description": "Audit a React page's performance, accessibility, best practices and SEO with Lighthouse, trace each problem to a file in your code, fix it, and re-measure to prove the fix worked.",
+  "homepage": "https://github.com/pratiksarangi7/web-meter#readme",
+  "repository": "https://github.com/pratiksarangi7/web-meter",
   "license": "MIT",
   "author": { "name": "pratik" },
   "keywords": ["performance", "accessibility", "a11y", "best-practices", "seo", "lighthouse", "react", "core-web-vitals"]

@@ -11,7 +11,11 @@ There is no API key and no separate service.
 
 ## Install
 
-You need Claude Code, Node 22.19 or newer, and Chrome. Inside Claude Code, run:
+You need Claude Code, Node 22.19 or newer, and Chrome.
+
+Web Meter is made for Claude Code on your own computer. It starts Chrome, loads your page and reads and edits your project's code, so it can't do its job in an ordinary claude.ai chat. Installing it also downloads the npm packages pinned in `package-lock.json`, mainly Lighthouse.
+
+Inside Claude Code, run:
 
 ```
 /plugin install web-meter --marketplace pratiksarangi7/web-meter
